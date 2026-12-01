@@ -328,10 +328,10 @@ class NICPrintHandler(BaseHTTPRequestHandler):
                 req = json.loads(body.decode("utf-8"))
                 ip = req["ip"]
                 mac = req.get("mac", "")
-                fallback_chip = req.get("fallbackChip", "BCM4360")
+                fallback_chip = req.get("fallbackChip")
                 probe_res = lan_tools.probe_lan_target(ip, mac, BUNDLE_PATH, fallback_chip=fallback_chip)
-                clf_res = classify_python(probe_res["nrar"], mode=req.get("mode", "two_stage"))
-                probe_res["classification"] = clf_res
+                if probe_res.get("nrar"):
+                    probe_res["classification"] = classify_python(probe_res["nrar"], mode=req.get("mode", "two_stage"))
                 self.send_json(probe_res)
             except Exception as exc:
                 self.send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)

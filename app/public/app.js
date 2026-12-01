@@ -12,6 +12,35 @@
     QCM: '#fb7185',
   };
 
+  const CHIP_REAL_WORLD = {
+    BRCM4345C0: 'Raspberry Pi 4 / Google Nest / Embedded IoT · Broadcom Wi-Fi 5',
+    BCM4345C0: 'Raspberry Pi 4 / Google Nest / Embedded IoT · Broadcom Wi-Fi 5',
+    BCM4331: 'Apple MacBook Pro (2012) · Broadcom Wi-Fi 4',
+    BCM4356: 'Mobile Handset / Tablet (e.g. Nexus 6) · Broadcom Wi-Fi 5',
+    BCM4360: 'Apple MacBook Pro / iMac (2013–2015) · Broadcom Wi-Fi 5',
+    BCM4364: 'Apple MacBook Pro / Mac (2018–2020) · Broadcom Wi-Fi 5',
+    RTL8821AU: 'Compact USB / Embedded Wi-Fi Module (e.g. TP-Link / BrosTrend) · Realtek Wi-Fi 5',
+    RTL8812AU: 'Dual-Band USB Wi-Fi Adapter (e.g. Linksys WUSB6300) · Realtek Wi-Fi 5',
+    RTL8814AU: 'High-Power Multi-Antenna Wi-Fi Adapter (e.g. Alfa AWUS1900) · Realtek Wi-Fi 5',
+    RTL8822CE: 'Desktop / Laptop PCIe Wi-Fi Card · Realtek Wi-Fi 5',
+    RTL8852CE: 'Desktop / Laptop PCIe Wi-Fi 6E Card · Realtek Wi-Fi 6',
+    MT6765: 'Android Smartphone SoC (e.g. Motorola G Power Helio) · MediaTek Wi-Fi 5',
+    MT7612U: 'Dual-Band USB Wi-Fi Adapter (e.g. Alfa AWUS036ACM) · MediaTek Wi-Fi 5',
+    MT7961: 'Wi-Fi 6 USB / Laptop Module (e.g. AWUS036AXML) · MediaTek Wi-Fi 6',
+    MT7921: 'Modern Laptop M.2 Wi-Fi 6 Card · MediaTek Wi-Fi 6',
+    MT7925: 'Next-Gen Laptop PCIe Wi-Fi 7 Card · MediaTek Wi-Fi 7',
+    AC9560: 'Gaming / Performance Laptop (e.g. Asus ROG CNVi) · Intel Wi-Fi 5',
+    AX201: 'Ultrabook Integrated Wi-Fi (e.g. Lenovo Yoga CNVi) · Intel Wi-Fi 6',
+    AC8265: 'Business Laptop (e.g. Dell Latitude) · Intel Wi-Fi 5',
+    AX210: 'Desktop / Laptop M.2 Wi-Fi 6E Card · Intel Wi-Fi 6',
+    AC3160: 'Entry-Level Laptop M.2 Wi-Fi Card · Intel Wi-Fi 5',
+    QCA9377: 'Consumer Laptop / Smart Home M.2 Module · Qualcomm Wi-Fi 5',
+    QCA6174: 'Smart Home / Google Nest / Laptop Module · Qualcomm Wi-Fi 5',
+    QCA9984: 'High-End Wi-Fi Router / Mesh AP (e.g. Netgear Orbi) · Qualcomm Wave 2',
+    IPQ4019: 'Wi-Fi Router / Mesh Gateway SoC (e.g. Netgear Orbi) · Qualcomm Wi-Fi 5',
+    WCN7850: 'Flagship Wi-Fi 7 Smartphone / Laptop (FastConnect 7800) · Qualcomm Wi-Fi 7',
+  };
+
   const INTEL_NOTES = {
     BCM: 'Broadcom NICs cluster tightly around 80 ≤ n_min ≤ 95 (BCM4331, BCM4356, BCM4360, BCM4364), showing multi-step degradation plateaus past n_min. Paper-cited advisories tied to Broadcom chipsets include Broadpwn (CVE-2017-9417) and Kr00k (CVE-2019-15126).',
     RTL: 'Realtek NICs exhibit wider spread in n_min (from ~20 on RTL8852CE up to ~70 on RTL8814AU). Note RTL8821AU is the most challenging chipset under severe channel impairment (Positions 2 & 4).',
@@ -153,7 +182,7 @@
       } else {
         await checkServerStatus();
         if (state.serverOnline) {
-          scanLanTargets(false);
+          scanLanTargets(true);
         } else if (!navigator.onLine) {
           setStatus('Offline Ready', 'offline');
           renderEnvTargets();
@@ -612,9 +641,12 @@
 
     $('verdict-chip').textContent = displayChipName(ensChip.label);
     const refEntry = state.bundle.datasets.testbed.find((t) => sameChip(t.chip, ensChip.label));
-    $('verdict-sub').textContent = refEntry
-      ? `${state.bundle.meta.mfrFullNames[ensMfr]} · ${refEntry.standard} · e.g. ${refEntry.device}`
-      : `${state.bundle.meta.mfrFullNames[ensMfr] || ensMfr}`;
+    const rwDesc = CHIP_REAL_WORLD[ensChip.label] || CHIP_REAL_WORLD[displayChipName(ensChip.label)];
+    $('verdict-sub').textContent = rwDesc
+      ? rwDesc
+      : refEntry
+        ? `${state.bundle.meta.mfrFullNames[ensMfr]} · ${refEntry.standard} · e.g. ${refEntry.device}`
+        : `${state.bundle.meta.mfrFullNames[ensMfr] || ensMfr}`;
 
     $('verdict-conf').textContent = `${(ensChip.prob * 100).toFixed(0)}%`;
 
@@ -699,6 +731,61 @@
     }));
   }
 
+  function getRealWorldDeviceInterpretation(d) {
+    const v = (d.vendor || '').toLowerCase();
+    if (d.isSelf) {
+      return {
+        headline: d.isRandomizedMac ? 'This Android Phone (Randomized MAC)' : 'This Device',
+        summary: d.statusKind === 'identified'
+          ? `Identified as ${d.nicMfrFull} ${d.nicChip} (${CHIP_REAL_WORLD[d.nicChip] || d.nicStd})`
+          : 'This phone hides its hardware OUI using Wi-Fi MAC randomization. Over-the-air AntSDR STF probing can identify its underlying silicon.',
+      };
+    }
+    if (d.isGateway) {
+      return {
+        headline: 'Wi-Fi Router / LAN Gateway',
+        summary: d.statusKind === 'identified'
+          ? `Likely a ${d.vendor.replace(' (Router)', '')} router or mesh AP powered by ${d.nicMfrFull} ${d.nicChip} (${d.nicStd}).`
+          : `Primary network gateway (${d.vendor}).`,
+      };
+    }
+    if (d.statusKind === 'identified') {
+      let likelyRole = `${d.vendor} Wi-Fi Device`;
+      if (v.includes('apple')) likelyRole = 'Apple MacBook / Mac (Broadcom Wi-Fi)';
+      else if (v.includes('google')) likelyRole = 'Google Nest / Chromecast / Smart Home';
+      else if (v.includes('tp-link') || v.includes('tplink')) likelyRole = 'TP-Link Wi-Fi Adapter / Smart Device';
+      else if (v.includes('raspberry')) likelyRole = 'Raspberry Pi Single-Board Computer';
+      else if (v.includes('intel')) likelyRole = 'Laptop / PC with Intel Wi-Fi Card';
+      else if (v.includes('motorola')) likelyRole = 'Motorola Android Device';
+      else if (v.includes('netgear')) likelyRole = 'Netgear Orbi / Mesh Router';
+      else if (v.includes('asus')) likelyRole = 'ASUS Laptop / Router';
+      else if (v.includes('alfa')) likelyRole = 'Alfa Networks USB Wi-Fi Adapter';
+
+      return {
+        headline: likelyRole,
+        summary: `${d.nicMfrFull} ${d.nicChip} · ${CHIP_REAL_WORLD[d.nicChip] || d.nicStd} (from OUI ${d.oui})`,
+      };
+    }
+    if (d.isRandomizedMac) {
+      return {
+        headline: 'Private Phone / Laptop (Randomized MAC)',
+        summary: `MAC ${d.mac} is locally administered (OUI masked). Requires AntSDR malformed-STF probing to identify its Wi-Fi silicon over the air.`,
+      };
+    }
+    if (v.includes('honhai')) {
+      return {
+        headline: 'Foxconn / Hon Hai OEM Smart Device',
+        summary: `Manufactured by Hon Hai / Foxconn (OUI ${d.oui} — common in Apple, PlayStation, Roku, or Dell hardware). Requires AntSDR STF probe to pinpoint chipset.`,
+      };
+    }
+    return {
+      headline: d.vendor || 'Wi-Fi LAN Host',
+      summary: d.mac
+        ? `Hardware OUI ${d.oui} is outside the 25-NIC reference table; requires AntSDR STF probing to fingerprint its PHY baseband.`
+        : 'MAC address hidden by Android OS restrictions; connect LAN ARP bridge or AntSDR rig for chipset attribution.',
+    };
+  }
+
   function enrichLanDevice(d) {
     const testbed = state.bundle.datasets.testbed;
     const chipId = d.suggestedChip;
@@ -708,7 +795,7 @@
       const res = INF.runPipeline(state.bundle, vec, 'two_stage');
       const top1 = res.chipEnsemble.ranked[0];
       const top2 = res.chipEnsemble.ranked[1];
-      return {
+      const base = {
         ...d,
         nicMfr: res.routedMfr,
         nicMfrFull: state.bundle.meta.mfrFullNames[res.routedMfr] || res.routedMfr,
@@ -721,8 +808,10 @@
         clfRes: res,
         statusKind: 'identified',
       };
+      base.rw = getRealWorldDeviceInterpretation(base);
+      return base;
     }
-    return {
+    const base = {
       ...d,
       nicMfr: d.isRandomizedMac ? 'RANDOMIZED' : 'UNKNOWN',
       nicMfrFull: d.isRandomizedMac ? 'Randomized MAC (Needs AntSDR)' : 'Unmapped OUI',
@@ -734,6 +823,8 @@
       clfRes: null,
       statusKind: d.isRandomizedMac ? 'randomized' : 'unknown',
     };
+    base.rw = getRealWorldDeviceInterpretation(base);
+    return base;
   }
 
   function applyLanScanResult(data) {
@@ -887,12 +978,7 @@
                 ? `<span class="badge-pill mono">${d.rttMs} ms</span>`
                 : '';
 
-          const insightLine =
-            d.statusKind === 'identified'
-              ? `Device OUI: <strong>${d.vendor}</strong> → Silicon: <strong>${d.nicMfrFull} ${d.nicChip}</strong> (${d.nicStd})`
-              : d.statusKind === 'randomized'
-                ? `MAC <span class="mono">${d.mac}</span> masks OUI — AntSDR malformed-STF probe required over the air`
-                : `OUI: <strong>${d.vendor}</strong> · Not in 25-NIC reference table`;
+          const insightLine = d.rw ? d.rw.summary : '';
 
           const tags = [];
           if (d.isGateway) tags.push('Gateway');
@@ -909,23 +995,23 @@
               drawerHtml = `
                 <div class="lan-dev-drawer">
                   <div class="hint-text" style="margin:0">
-                    2-Stage Ensemble: <strong>SVM</strong> ${displayChipName(svm.label)} (${(svm.probMap[svm.label] * 100).toFixed(0)}%) ·
-                    <strong>RF</strong> ${displayChipName(rf.label)} (${(rf.probMap[rf.label] * 100).toFixed(0)}%) ·
-                    <strong>LR</strong> ${displayChipName(lr.label)} (${(lr.probMap[lr.label] * 100).toFixed(0)}%)
+                    <strong>Scientific Evidence (2-Stage Ensemble):</strong> SVM ${displayChipName(svm.label)} (${(svm.probMap[svm.label] * 100).toFixed(0)}%) ·
+                    RF ${displayChipName(rf.label)} (${(rf.probMap[rf.label] * 100).toFixed(0)}%) ·
+                    LR ${displayChipName(lr.label)} (${(lr.probMap[lr.label] * 100).toFixed(0)}%)
                   </div>
-                  <div class="hint-text" style="margin:0">Top-2 Shortlist: ${d.nicChip} · ${d.nicTop2} · <span class="mono">n_min=${d.nicNMin ?? '>160'}</span></div>
+                  <div class="hint-text" style="margin:0">Top-2 Chipsets: ${d.nicChip} · ${d.nicTop2} · <span class="mono">n_min=${d.nicNMin ?? '>160'}</span></div>
                   <div class="sim-btn-row">
-                    <button type="button" class="mini-btn accent" data-inspect-ip="${d.ip}">Inspect NRAR Curve →</button>
-                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Run Live RTT Probe</button>
+                    <button type="button" class="mini-btn accent" data-inspect-ip="${d.ip}">View Scientific NRAR Curve →</button>
+                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Measure Live RTT</button>
                   </div>
                 </div>`;
             } else {
               drawerHtml = `
                 <div class="lan-dev-drawer">
-                  <div class="hint-text" style="margin:0">Because this device's OUI is ${d.isRandomizedMac ? 'randomized' : 'unmapped'}, commodity Wi-Fi cannot extract its PHY baseband signature. Connect an AntSDR E200 rig or run a simulated STF probe against a reference NIC.</div>
+                  <div class="hint-text" style="margin:0">OUI identification is unavailable because this MAC is ${d.isRandomizedMac ? 'randomized' : 'unmapped'}. An AntSDR E200 rig can probe its PHY STF tolerance over the air, or you can run a simulated STF probe below.</div>
                   <div class="sim-btn-row">
-                    <button type="button" class="mini-btn accent" data-sim-unmask="${d.ip}">Simulate STF Unmask</button>
-                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Test LAN Reachability</button>
+                    <button type="button" class="mini-btn accent" data-sim-unmask="${d.ip}">Simulate AntSDR Probe</button>
+                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Measure Live RTT</button>
                   </div>
                 </div>`;
             }
@@ -936,7 +1022,7 @@
               <div class="lan-dev-top">
                 <div class="lan-dev-left">
                   ${mfrPill}
-                  <span class="lan-chip-name">${d.nicChip}</span>
+                  <span class="lan-chip-name">${d.rw ? d.rw.headline : d.nicChip}</span>
                 </div>
                 ${rightBadge}
               </div>
@@ -1091,8 +1177,10 @@
   $('stop-probe-btn').addEventListener('click', () => stopProbeSweep(true));
 
   function buildLanHybridVector(lanStats, macOrIp, suggestedChip) {
+    if (!suggestedChip) return null;
     const testbed = state.bundle.datasets.testbed;
-    const ref = testbed.find((t) => t.id === suggestedChip || t.chip === suggestedChip) || testbed[3];
+    const ref = testbed.find((t) => t.id === suggestedChip || t.chip === suggestedChip);
+    if (!ref) return null;
     const lossFrac = Math.min(0.35, (lanStats.lossPct || 0) / 100.0);
     const rttMs = lanStats.avgRttMs != null ? lanStats.avgRttMs : 8.0;
     const jitterScale = Math.min(0.06, Math.max(0.005, rttMs / 1000.0));
@@ -1104,8 +1192,30 @@
     });
   }
 
+  function showLanRttOnlyResult(ip, lanStats) {
+    $('probe-progress-bar').style.width = '100%';
+    $('probe-progress-badge').textContent = 'RTT Complete';
+    $('telem-n').textContent = 'LAN RTT';
+    $('telem-tx').textContent = String(lanStats.tx);
+    $('telem-acks').textContent = String(lanStats.rx);
+    $('telem-nrar').textContent = lanStats.avgRttMs != null ? `${lanStats.avgRttMs}ms` : 'n/a';
+    const el = $('probe-live-verdict');
+    el.innerHTML = `
+      <div class="verdict-top">
+        <div>
+          <div class="verdict-eyebrow">LAN REACHABILITY · ${ip}</div>
+          <div class="verdict-main">
+            <span class="badge-unknown">OUI Unmapped / Randomized</span>
+            <span class="verdict-chip">${lanStats.reachable ? 'Host Reachable' : 'Unreachable'}</span>
+          </div>
+          <div class="verdict-sub">${lanStats.rx}/${lanStats.tx} probes succeeded · avg RTT ${lanStats.avgRttMs ?? 'n/a'} ms. Commodity Wi-Fi cannot extract STF signatures; use AntSDR E200 or Sim AntSDR.</div>
+        </div>
+      </div>`;
+    el.classList.remove('hidden');
+  }
+
   function animateLanProbeSweep(vec32, lanStats, labelText) {
-    const { p, s } = state.probe;
+    const { s } = state.probe;
     const steps = [];
     for (let n = 0; n <= 160; n += s) steps.push(n);
 
@@ -1116,22 +1226,17 @@
     $('probe-live-verdict').classList.add('hidden');
 
     let stepIdx = 0;
-    let totalTx = 0;
-    let totalAcks = 0;
     state.probe.timer = setInterval(() => {
       const n = steps[stepIdx];
       const nrar = n === 0 ? 1.0 : vec32[Math.min(31, Math.floor((n - 1) / 5))];
-      const acks = Math.round(p * nrar);
-      totalTx += p;
-      totalAcks += acks;
       if (n > 0) state.probe.collected.push({ n, nrar });
 
       const pct = Math.round(((stepIdx + 1) / steps.length) * 100);
       $('probe-progress-bar').style.width = pct + '%';
       $('probe-progress-badge').textContent = `${pct}% · n=${n}`;
       $('telem-n').textContent = String(n);
-      $('telem-tx').textContent = totalTx.toLocaleString();
-      $('telem-acks').textContent = totalAcks.toLocaleString();
+      $('telem-tx').textContent = `${lanStats.tx} RTT`;
+      $('telem-acks').textContent = `${lanStats.rx} OK`;
       $('telem-nrar').textContent = nrar.toFixed(3);
       drawProbeChart();
 
@@ -1140,7 +1245,7 @@
         stopProbeSweep(false);
         finalizeProbeClassification({ customLabel: labelText, lanStats, vec32 });
       }
-    }, 65);
+    }, 55);
   }
 
   window.__onAndroidLanProbe = function (jsonStr) {
@@ -1151,10 +1256,14 @@
         $('lan-subnet-msg').textContent = data.error || 'Native LAN probe failed.';
         return;
       }
-      const dev = state.probe.lanDevices[state.probe.selectedLanIdx];
-      const vec32 = buildLanHybridVector(data.lanStats, data.mac || data.ip, dev && dev.suggestedChip);
+      const dev = state.probe.lanDevices.find((d) => d.ip === data.ip) || state.probe.lanDevices[state.probe.selectedLanIdx];
       const rttTxt = data.lanStats.avgRttMs != null ? `${data.lanStats.avgRttMs} ms` : 'timeout';
-      $('lan-subnet-msg').textContent = `LAN RTT Hybrid (${data.ip}): ${data.lanStats.rx}/${data.lanStats.tx} reachable · avg ${rttTxt}`;
+      $('lan-subnet-msg').textContent = `LAN RTT (${data.ip}): ${data.lanStats.rx}/${data.lanStats.tx} reachable · avg ${rttTxt}`;
+      const vec32 = buildLanHybridVector(data.lanStats, data.mac || data.ip, dev && dev.suggestedChip);
+      if (!vec32) {
+        showLanRttOnlyResult(data.ip, data.lanStats);
+        return;
+      }
       animateLanProbeSweep(vec32, data.lanStats, `LAN Host ${data.ip}`);
     } catch (err) {
       $('lan-subnet-msg').textContent = 'Native probe callback error: ' + err.message;
@@ -1186,7 +1295,11 @@
       const data = await resp.json();
       if (!resp.ok || !data.ok) throw new Error(data.error || `HTTP ${resp.status}`);
       const rttTxt = data.lanStats.avgRttMs != null ? `${data.lanStats.avgRttMs} ms` : 'n/a';
-      $('lan-subnet-msg').textContent = `LAN RTT Hybrid (${data.ip}): ${data.lanStats.rx}/${data.lanStats.tx} replies · avg ${rttTxt}`;
+      $('lan-subnet-msg').textContent = `LAN RTT (${data.ip}): ${data.lanStats.rx}/${data.lanStats.tx} replies · avg ${rttTxt}`;
+      if (!data.nrar) {
+        showLanRttOnlyResult(data.ip, data.lanStats);
+        return;
+      }
       animateLanProbeSweep(data.nrar, data.lanStats, `LAN Host ${data.ip}`);
     } catch (err) {
       $('probe-progress-badge').textContent = 'Error';
@@ -1319,6 +1432,7 @@
           ? ` · LAN RTT ${target.lanStats.avgRttMs ?? 'n/a'}ms (${target.lanStats.rx}/${target.lanStats.tx} reachable)`
           : ' · Remote Capture';
     const headerNote = (target && target.customLabel) || $('probe-mac-input').value;
+    const rwMeaning = CHIP_REAL_WORLD[top1.label] || CHIP_REAL_WORLD[displayChipName(top1.label)] || '';
     el.innerHTML = `
       <div class="verdict-top">
         <div>
@@ -1327,9 +1441,10 @@
             <span class="vendor-pill vendor-${mfr}">${mfr}</span>
             <span class="verdict-chip">${displayChipName(top1.label)}</span>
           </div>
+          ${rwMeaning ? `<div class="verdict-sub" style="color:#e2e8f0;font-weight:600">${rwMeaning}</div>` : ''}
           <div class="verdict-sub">Top-2: ${displayChipName(top2.label)} (${(top2.prob * 100).toFixed(0)}%)${truthNote}</div>
         </div>
-        <button type="button" id="send-probe-to-identify" class="mini-btn accent">Inspect Curve →</button>
+        <button type="button" id="send-probe-to-identify" class="mini-btn accent">Scientific View →</button>
       </div>`;
     el.classList.remove('hidden');
     $('send-probe-to-identify').addEventListener('click', () => {

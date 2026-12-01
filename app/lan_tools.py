@@ -255,7 +255,7 @@ def _measure_ping(ip: str, count: int = 10):
         return {"reachable": False, "tx": count, "rx": 0, "lossPct": 100.0, "avgRttMs": None, "method": "icmp_ping"}
 
 
-def probe_lan_target(ip: str, mac: str, bundle_path: Path, fallback_chip: str = "BCM4360"):
+def probe_lan_target(ip: str, mac: str, bundle_path: Path, fallback_chip: str = None):
     ip_obj = ipaddress.ip_address(ip)
     if not (ip_obj.is_private or ip_obj.is_link_local):
         raise ValueError("LAN probe only allows private/local IP addresses")
@@ -264,8 +264,21 @@ def probe_lan_target(ip: str, mac: str, bundle_path: Path, fallback_chip: str = 
 
     norm_mac = normalize_mac(mac) if mac else ""
     oui = norm_mac[:8] if len(norm_mac) >= 8 else ""
-    _, _, resolved_chip, _, oui_matched = resolve_oui(norm_mac) if norm_mac else ("", None, None, None, False)
+    vendor, _, resolved_chip, _, oui_matched = resolve_oui(norm_mac) if norm_mac else ("", None, None, None, False)
     chip_id = resolved_chip or fallback_chip
+
+    if not chip_id:
+        return {
+            "ok": True,
+            "ip": ip,
+            "mac": norm_mac,
+            "oui": oui,
+            "vendor": vendor,
+            "ouiMatched": False,
+            "referenceChip": None,
+            "lanStats": ping_stats,
+            "nrar": None,
+        }
 
     with open(bundle_path, "r") as f:
         bundle = json.load(f)
