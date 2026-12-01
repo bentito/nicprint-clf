@@ -1,0 +1,23 @@
+# Python environments & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# macOS / editors
+.DS_Store
+
+# Downloaded datasets & generated large PWA bundle
+data/
+app/public/data/nicprint_bundle.json
+
+# Android APK build artifacts & local keystore
+app/android/build/
+app/android/res/mipmap-xxhdpi/
+app/android/*.keystore
+app/*.apk
+app/*.idsig
+
+# Evaluation outputs
+figs/
+results/
