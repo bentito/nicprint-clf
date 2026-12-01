@@ -210,7 +210,21 @@ class NICPrintHandler(BaseHTTPRequestHandler):
             try:
                 qs = parse_qs(parsed.query)
                 sweep = qs.get("sweep", ["0"])[0] in ("1", "true", "yes")
-                self.send_json(lan_tools.scan_lan(sweep=sweep))
+                scan_res = lan_tools.scan_lan(sweep=sweep)
+                testbed_map = {}
+                if BUNDLE_PATH.is_file():
+                    with open(BUNDLE_PATH, "r") as bf:
+                        tb = json.load(bf)["datasets"]["testbed"]
+                    testbed_map = {t["id"]: t for t in tb}
+                    for t in tb:
+                        testbed_map[t["chip"]] = t
+                for dev in scan_res.get("devices", []):
+                    chip = dev.get("suggestedChip")
+                    if chip and chip in testbed_map:
+                        vec = testbed_map[chip]["meanProfile"]
+                        dev["nrar"] = vec
+                        dev["classification"] = classify_python(vec, mode="two_stage")
+                self.send_json(scan_res)
             except Exception as exc:
                 self.send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
             return
@@ -343,6 +357,10 @@ def main():
     args = parser.parse_args()
 
     httpd = ThreadingHTTPServer((args.host, args.port), NICPrintHandler)
+    for tag in CLF_TAGS.values():
+        get_model(f"base/{tag}_manufacturer_model.pkl")
+        for mfr_tag in ("bcm", "rtl", "mtk", "intel", "qcm"):
+            get_model(f"vote_spc/{tag}_{mfr_tag}_device_model.pkl")
     ips = get_lan_ips()
     print(f"NICPrint Mobile PWA listening on http://127.0.0.1:{args.port}")
     for ip in ips:

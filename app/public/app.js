@@ -23,7 +23,7 @@
   const state = {
     bundle: null,
     serverOnline: false,
-    activeTab: 'view-identify',
+    activeTab: 'view-probe',
     source: 'unseen',
     pipelineMode: 'base',
     chnPos: 'pos1',
@@ -45,6 +45,8 @@
       s: 10,
       selectedTargetIdx: 0,
       selectedLanIdx: 0,
+      lanVendorFilter: 'ALL',
+      expandedIp: null,
       envTargets: [],
       lanDevices: [],
       lanMeta: null,
@@ -697,29 +699,136 @@
     }));
   }
 
+  function enrichLanDevice(d) {
+    const testbed = state.bundle.datasets.testbed;
+    const chipId = d.suggestedChip;
+    let ref = chipId ? testbed.find((t) => t.id === chipId || t.chip === chipId) : null;
+    if (ref) {
+      const vec = d.nrar || ref.meanProfile;
+      const res = INF.runPipeline(state.bundle, vec, 'two_stage');
+      const top1 = res.chipEnsemble.ranked[0];
+      const top2 = res.chipEnsemble.ranked[1];
+      return {
+        ...d,
+        nicMfr: res.routedMfr,
+        nicMfrFull: state.bundle.meta.mfrFullNames[res.routedMfr] || res.routedMfr,
+        nicChip: displayChipName(top1.label),
+        nicConf: top1.prob,
+        nicTop2: top2 ? `${displayChipName(top2.label)} (${(top2.prob * 100).toFixed(0)}%)` : '',
+        nicStd: ref.standard,
+        nicNMin: ref.nMin,
+        nrar: vec,
+        clfRes: res,
+        statusKind: 'identified',
+      };
+    }
+    return {
+      ...d,
+      nicMfr: d.isRandomizedMac ? 'RANDOMIZED' : 'UNKNOWN',
+      nicMfrFull: d.isRandomizedMac ? 'Randomized MAC (Needs AntSDR)' : 'Unmapped OUI',
+      nicChip: d.isRandomizedMac ? 'Hidden behind LAA MAC' : (d.vendor || 'Unknown Silicon'),
+      nicConf: null,
+      nicStd: null,
+      nicNMin: null,
+      nrar: null,
+      clfRes: null,
+      statusKind: d.isRandomizedMac ? 'randomized' : 'unknown',
+    };
+  }
+
   function applyLanScanResult(data) {
     if (!data || !data.ok) {
       $('lan-subnet-msg').textContent = (data && data.error) || 'LAN scan returned no results.';
       return;
     }
     state.probe.lanMeta = data;
-    state.probe.lanDevices = data.devices || [];
+    state.probe.lanDevices = (data.devices || []).map(enrichLanDevice);
     state.probe.selectedLanIdx = 0;
+    state.probe.lanVendorFilter = 'ALL';
     const subLabel = data.subnet || data.localIp || 'Local Wi-Fi';
-    $('lan-subnet-msg').textContent = `${subLabel} · Found ${state.probe.lanDevices.length} active host(s)` + (data.localIp ? ` (This device: ${data.localIp})` : '');
+    $('lan-subnet-msg').textContent = `${subLabel} · ${state.probe.lanDevices.length} active host(s)` + (data.localIp ? ` · This device: ${data.localIp}` : '');
     if (state.probe.lanDevices.length > 0 && state.probe.mode === 'lan') {
       const first = state.probe.lanDevices[0];
       $('probe-ip-input').value = first.ip || '';
-      $('probe-mac-input').value = first.mac || 'Unknown (Android ARP restricted)';
+      $('probe-mac-input').value = first.mac || '';
     }
+    renderLanSummary();
     renderEnvTargets();
+  }
+
+  function renderLanSummary() {
+    const devs = state.probe.lanDevices;
+    const barEl = $('lan-vendor-bar');
+    const pillsEl = $('lan-vendor-filters');
+    const bannerEl = $('lan-insight-banner');
+
+    if (!devs.length) {
+      barEl.innerHTML = '';
+      pillsEl.innerHTML = '';
+      bannerEl.classList.add('hidden');
+      return;
+    }
+
+    const counts = { BCM: 0, QCM: 0, RTL: 0, MTK: 0, Intel: 0, RANDOMIZED: 0, UNKNOWN: 0 };
+    devs.forEach((d) => {
+      counts[d.nicMfr] = (counts[d.nicMfr] || 0) + 1;
+    });
+
+    const order = ['BCM', 'QCM', 'RTL', 'MTK', 'Intel', 'RANDOMIZED', 'UNKNOWN'];
+    const colors = {
+      BCM: '#38bdf8',
+      QCM: '#fb7185',
+      RTL: '#34d399',
+      MTK: '#fbbf24',
+      Intel: '#a78bfa',
+      RANDOMIZED: '#f59e0b',
+      UNKNOWN: '#64748b',
+    };
+    const labels = {
+      BCM: 'Broadcom',
+      QCM: 'Qualcomm',
+      RTL: 'Realtek',
+      MTK: 'MediaTek',
+      Intel: 'Intel',
+      RANDOMIZED: 'Randomized MAC',
+      UNKNOWN: 'Unknown OUI',
+    };
+
+    barEl.innerHTML = order
+      .filter((k) => counts[k] > 0)
+      .map((k) => `<div class="vendor-dist-seg" style="width:${(counts[k] / devs.length) * 100}%;background:${colors[k]}" title="${labels[k]}: ${counts[k]}"></div>`)
+      .join('');
+
+    const filterBtns = [`<button type="button" class="filter-pill ${state.probe.lanVendorFilter === 'ALL' ? 'active' : ''}" data-vf="ALL">All (${devs.length})</button>`];
+    order.forEach((k) => {
+      if (counts[k] > 0) {
+        filterBtns.push(`<button type="button" class="filter-pill ${state.probe.lanVendorFilter === k ? 'active' : ''}" data-vf="${k}">${labels[k]} (${counts[k]})</button>`);
+      }
+    });
+    pillsEl.innerHTML = filterBtns.join('');
+    pillsEl.querySelectorAll('.filter-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.probe.lanVendorFilter = btn.dataset.vf;
+        renderLanSummary();
+        renderEnvTargets();
+      });
+    });
+
+    const identifiedCount = devs.filter((d) => d.statusKind === 'identified').length;
+    const randCount = counts.RANDOMIZED || 0;
+    const arpNote = state.probe.lanMeta && state.probe.lanMeta.arpBridgeUsed === false && !devs.some((d) => d.mac)
+      ? 'Android blocked /proc/net/arp MAC reading; run server.py on LAN to automatically bridge ARP MACs.'
+      : `Identified Wi-Fi silicon for ${identifiedCount}/${devs.length} LAN host(s) via IEEE OUI + NICPrint profiles` +
+        (randCount > 0 ? `; ${randCount} host(s) use randomized MACs (requires AntSDR STF probe to unmask).` : '.');
+    bannerEl.textContent = arpNote;
+    bannerEl.classList.remove('hidden');
   }
 
   window.__onAndroidLanScan = function (jsonStr) {
     try {
       const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
       $('scan-env-btn').disabled = false;
-      $('scan-env-btn').textContent = 'Scan Local LAN';
+      $('scan-env-btn').textContent = 'Scan LAN';
       applyLanScanResult(data);
     } catch (err) {
       $('lan-subnet-msg').textContent = 'Native LAN scan parse error: ' + err.message;
@@ -735,7 +844,7 @@
         window.AndroidNative.startLanScan();
       } catch (err) {
         $('scan-env-btn').disabled = false;
-        $('scan-env-btn').textContent = 'Scan Local LAN';
+        $('scan-env-btn').textContent = 'Scan LAN';
         $('lan-subnet-msg').textContent = 'Android LAN scan failed: ' + err.message;
       }
       return;
@@ -745,47 +854,158 @@
       const data = await resp.json();
       applyLanScanResult(data);
     } catch (err) {
-      $('lan-subnet-msg').textContent = 'LAN scan requires Android APK or local Python server. Switch to Simulated AntSDR for offline lab captures.';
+      $('lan-subnet-msg').textContent = 'LAN scan requires Android APK or local Python server. Open Advanced below for Simulated AntSDR.';
       renderEnvTargets();
     } finally {
       $('scan-env-btn').disabled = false;
-      $('scan-env-btn').textContent = 'Scan Local LAN';
+      $('scan-env-btn').textContent = 'Scan LAN';
     }
   }
 
   function renderEnvTargets() {
     if (state.probe.mode === 'lan') {
-      if (!state.probe.lanDevices.length) {
-        $('env-targets-list').innerHTML = `<div class="hint-text">No LAN hosts loaded yet. Tap <strong>Scan Local LAN</strong> while connected to Wi-Fi, or enter a target IP below.</div>`;
+      const filtered = state.probe.lanDevices.filter((d) =>
+        state.probe.lanVendorFilter === 'ALL' ? true : d.nicMfr === state.probe.lanVendorFilter
+      );
+      if (!filtered.length) {
+        $('env-targets-list').innerHTML = `<div class="hint-text">No LAN hosts match this filter. Tap <strong>Scan LAN</strong> while connected to Wi-Fi.</div>`;
         return;
       }
-      $('env-targets-list').innerHTML = state.probe.lanDevices
-        .map((d, i) => {
+      $('env-targets-list').innerHTML = filtered
+        .map((d) => {
+          const isExp = state.probe.expandedIp === d.ip;
+          const mfrPill =
+            d.statusKind === 'identified'
+              ? `<span class="vendor-pill vendor-${d.nicMfr}">${d.nicMfrFull}</span>`
+              : d.statusKind === 'randomized'
+                ? `<span class="badge-rand">Randomized MAC</span>`
+                : `<span class="badge-unknown">Unknown OUI</span>`;
+          const rightBadge =
+            d.nicConf != null
+              ? `<span class="badge-pill mono" style="color:var(--success)">${(d.nicConf * 100).toFixed(0)}%</span>`
+              : d.rttMs != null
+                ? `<span class="badge-pill mono">${d.rttMs} ms</span>`
+                : '';
+
+          const insightLine =
+            d.statusKind === 'identified'
+              ? `Device OUI: <strong>${d.vendor}</strong> → Silicon: <strong>${d.nicMfrFull} ${d.nicChip}</strong> (${d.nicStd})`
+              : d.statusKind === 'randomized'
+                ? `MAC <span class="mono">${d.mac}</span> masks OUI — AntSDR malformed-STF probe required over the air`
+                : `OUI: <strong>${d.vendor}</strong> · Not in 25-NIC reference table`;
+
           const tags = [];
           if (d.isGateway) tags.push('Gateway');
           if (d.isSelf) tags.push('This Device');
-          if (d.isRandomizedMac) tags.push('Randomized MAC');
-          if (d.rttMs != null) tags.push(`${d.rttMs} ms`);
+          if (d.rttMs != null) tags.push(`${d.rttMs} ms RTT`);
           if (d.openPorts && d.openPorts.length) tags.push(`Ports: ${d.openPorts.join(',')}`);
-          const sub = [d.vendor || 'LAN Host', ...tags].filter(Boolean).join(' · ');
-          const mfrBadge = d.likelyMfr ? `<span class="vendor-pill vendor-${d.likelyMfr}">${d.likelyMfr}</span>` : '';
+
+          let drawerHtml = '';
+          if (isExp) {
+            if (d.clfRes) {
+              const svm = d.clfRes.chip.svm;
+              const rf = d.clfRes.chip.rf;
+              const lr = d.clfRes.chip.lr;
+              drawerHtml = `
+                <div class="lan-dev-drawer">
+                  <div class="hint-text" style="margin:0">
+                    2-Stage Ensemble: <strong>SVM</strong> ${displayChipName(svm.label)} (${(svm.probMap[svm.label] * 100).toFixed(0)}%) ·
+                    <strong>RF</strong> ${displayChipName(rf.label)} (${(rf.probMap[rf.label] * 100).toFixed(0)}%) ·
+                    <strong>LR</strong> ${displayChipName(lr.label)} (${(lr.probMap[lr.label] * 100).toFixed(0)}%)
+                  </div>
+                  <div class="hint-text" style="margin:0">Top-2 Shortlist: ${d.nicChip} · ${d.nicTop2} · <span class="mono">n_min=${d.nicNMin ?? '>160'}</span></div>
+                  <div class="sim-btn-row">
+                    <button type="button" class="mini-btn accent" data-inspect-ip="${d.ip}">Inspect NRAR Curve →</button>
+                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Run Live RTT Probe</button>
+                  </div>
+                </div>`;
+            } else {
+              drawerHtml = `
+                <div class="lan-dev-drawer">
+                  <div class="hint-text" style="margin:0">Because this device's OUI is ${d.isRandomizedMac ? 'randomized' : 'unmapped'}, commodity Wi-Fi cannot extract its PHY baseband signature. Connect an AntSDR E200 rig or run a simulated STF probe against a reference NIC.</div>
+                  <div class="sim-btn-row">
+                    <button type="button" class="mini-btn accent" data-sim-unmask="${d.ip}">Simulate STF Unmask</button>
+                    <button type="button" class="mini-btn" data-probe-ip="${d.ip}">Test LAN Reachability</button>
+                  </div>
+                </div>`;
+            }
+          }
+
           return `
-            <div class="target-item ${state.probe.selectedLanIdx === i ? 'selected' : ''}" data-lan-idx="${i}">
-              <div>
-                <div class="target-mac">${d.ip} ${mfrBadge}</div>
-                <div class="target-meta">${d.mac ? d.mac + ' · ' : ''}${sub}</div>
+            <div class="lan-dev-card ${isExp ? 'expanded' : ''}" data-ip="${d.ip}">
+              <div class="lan-dev-top">
+                <div class="lan-dev-left">
+                  ${mfrPill}
+                  <span class="lan-chip-name">${d.nicChip}</span>
+                </div>
+                ${rightBadge}
               </div>
-              <span class="mini-btn">${state.probe.selectedLanIdx === i ? 'Selected' : 'Target'}</span>
+              <div class="lan-dev-sub">${insightLine}</div>
+              <div class="lan-dev-meta">
+                <span class="mono">${d.ip}</span>
+                ${d.mac ? `<span class="mono">${d.mac}</span>` : ''}
+                ${tags.map((t) => `<span>· ${t}</span>`).join('')}
+              </div>
+              ${drawerHtml}
             </div>`;
         })
         .join('');
-      $('env-targets-list').querySelectorAll('.target-item').forEach((el) => {
-        el.addEventListener('click', () => {
-          state.probe.selectedLanIdx = Number(el.dataset.lanIdx);
-          const dev = state.probe.lanDevices[state.probe.selectedLanIdx];
-          $('probe-ip-input').value = dev.ip || '';
-          $('probe-mac-input').value = dev.mac || '';
+
+      $('env-targets-list').querySelectorAll('.lan-dev-card').forEach((card) => {
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          const ip = card.dataset.ip;
+          state.probe.expandedIp = state.probe.expandedIp === ip ? null : ip;
+          const idx = state.probe.lanDevices.findIndex((d) => d.ip === ip);
+          if (idx >= 0) {
+            state.probe.selectedLanIdx = idx;
+            const dev = state.probe.lanDevices[idx];
+            $('probe-ip-input').value = dev.ip || '';
+            $('probe-mac-input').value = dev.mac || '';
+          }
           renderEnvTargets();
+        });
+      });
+
+      $('env-targets-list').querySelectorAll('button[data-inspect-ip]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const dev = state.probe.lanDevices.find((d) => d.ip === btn.dataset.inspectIp);
+          if (dev && dev.nrar) {
+            state.activeVec = dev.nrar.slice();
+            state.activeBand = null;
+            state.activeGroundTruth = { chip: dev.suggestedChip, mfr: dev.nicMfr, label: `${dev.ip} (${dev.vendor})` };
+            $('curve-subtitle').textContent = `${dev.ip} · ${dev.vendor} → ${dev.nicChip}`;
+            document.querySelector('.nav-btn[data-tab="view-identify"]').click();
+            runAndRenderInference();
+          }
+        });
+      });
+
+      $('env-targets-list').querySelectorAll('button[data-probe-ip]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const dev = state.probe.lanDevices.find((d) => d.ip === btn.dataset.probeIp);
+          if (dev) {
+            $('probe-ip-input').value = dev.ip || '';
+            $('probe-mac-input').value = dev.mac || '';
+            $('advanced-probe-details').open = true;
+            document.querySelector('#probe-source-tabs .seg-btn[data-probe-mode="lan"]').click();
+            runLanProbe();
+          }
+        });
+      });
+
+      $('env-targets-list').querySelectorAll('button[data-sim-unmask]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const dev = state.probe.lanDevices.find((d) => d.ip === btn.dataset.simUnmask);
+          if (dev) {
+            $('probe-mac-input').value = dev.mac || '56:4B:05:72:C6:C0';
+            $('advanced-probe-details').open = true;
+            document.querySelector('#probe-source-tabs .seg-btn[data-probe-mode="sim"]').click();
+            startProbeSweep();
+          }
         });
       });
       return;
@@ -813,14 +1033,11 @@
   }
 
   $('scan-env-btn').addEventListener('click', () => {
-    if (state.probe.mode === 'lan') {
-      scanLanTargets(true);
-    } else {
-      state.probe.envTargets.forEach((t) => {
-        t.rssi = -38 - Math.floor(Math.random() * 32);
-      });
-      renderEnvTargets();
+    if (state.probe.mode !== 'lan') {
+      document.querySelector('#probe-source-tabs .seg-btn[data-probe-mode="lan"]').click();
+      return;
     }
+    scanLanTargets(true);
   });
 
   document.querySelectorAll('#probe-source-tabs .seg-btn').forEach((btn) => {
@@ -830,7 +1047,6 @@
       $('lan-info-panel').classList.toggle('hidden', state.probe.mode !== 'lan');
       $('probe-ip-row').classList.toggle('hidden', state.probe.mode !== 'lan');
       $('remote-rig-panel').classList.toggle('hidden', state.probe.mode !== 'remote');
-      $('scan-env-btn').textContent = state.probe.mode === 'lan' ? 'Scan Local LAN' : 'Rescan Channel';
       $('probe-mode-badge').textContent =
         state.probe.mode === 'lan' ? 'Live Local LAN' : state.probe.mode === 'sim' ? 'Simulated AntSDR' : 'Remote Rig';
       if (state.probe.mode === 'lan' && !state.probe.lanDevices.length) {

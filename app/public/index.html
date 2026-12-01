@@ -39,7 +39,7 @@
     <main class="app-main">
 
       <!-- ==================== TAB 1: IDENTIFY & NRAR LAB ==================== -->
-      <section id="view-identify" class="tab-view active">
+      <section id="view-identify" class="tab-view">
         <!-- Source Selector Card -->
         <div class="card">
           <div class="card-header-row">
@@ -219,105 +219,125 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 2: ACTIVE PROBE CONTROLLER ==================== -->
-      <section id="view-probe" class="tab-view">
+      <!-- ==================== TAB 2: PROBE & LAN NIC INVENTORY ==================== -->
+      <section id="view-probe" class="tab-view active">
+        <!-- LAN NIC Summary Card -->
         <div class="card">
           <div class="card-header-row">
-            <h2 class="card-title">Probe Mode &amp; Network</h2>
+            <div>
+              <h2 class="card-title">Local LAN NIC Manufacturers</h2>
+              <div id="lan-subnet-msg" class="card-sub">Scanning local Wi-Fi subnet…</div>
+            </div>
+            <button type="button" id="scan-env-btn" class="mini-btn accent">Scan LAN</button>
+          </div>
+
+          <div id="lan-vendor-bar" class="vendor-dist-bar"></div>
+          <div id="lan-vendor-filters" class="filter-pills" style="margin-top:10px"></div>
+        </div>
+
+        <!-- Discovered & Classified Devices Card -->
+        <div class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">Discovered LAN Devices</h2>
             <span id="probe-mode-badge" class="badge-pill sim">Live Local LAN</span>
           </div>
-          <div class="seg-control" id="probe-source-tabs">
-            <button type="button" class="seg-btn active" data-probe-mode="lan">Live Local LAN</button>
-            <button type="button" class="seg-btn" data-probe-mode="sim">Simulated AntSDR</button>
-            <button type="button" class="seg-btn" data-probe-mode="remote">Remote SDR</button>
-          </div>
-          <div id="lan-info-panel" style="margin-top:10px">
-            <div id="lan-subnet-msg" class="hint-text">Scans your Wi-Fi /24 subnet directly from this device and probes reachable LAN hosts.</div>
-          </div>
-          <div id="remote-rig-panel" class="hidden" style="margin-top:10px">
-            <label class="field-label" for="rig-url-input">OpenWiFi / Probe Controller URL (USB-C RNDIS or LAN)</label>
-            <div class="input-btn-row">
-              <input id="rig-url-input" type="url" class="text-input mono" value="http://192.168.137.2:8765" placeholder="http://192.168.x.x:8765" />
-              <button type="button" id="rig-ping-btn" class="mini-btn accent">Ping</button>
-            </div>
-            <div id="rig-status-msg" class="hint-text">Requires AntSDR E200 running SPLICE-project/openwifi-hw + monitor-mode ACK receptor.</div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header-row">
-            <h2 class="card-title">Enumerate &amp; Target Selection</h2>
-            <button type="button" id="scan-env-btn" class="mini-btn accent">Scan Local LAN</button>
-          </div>
+          <div id="lan-insight-banner" class="info-banner hidden" style="margin-top:0;margin-bottom:10px"></div>
           <div id="env-targets-list" class="target-list"></div>
-
-          <div class="two-col" style="margin-top:12px">
-            <div class="form-row" id="probe-ip-row">
-              <label class="field-label" for="probe-ip-input">Target LAN IP</label>
-              <input id="probe-ip-input" type="text" class="text-input mono" value="192.168.1.1" />
-            </div>
-            <div class="form-row">
-              <label class="field-label" for="probe-mac-input">Target BSSID / MAC</label>
-              <input id="probe-mac-input" type="text" class="text-input mono" value="A4:83:E7:4C:19:02" />
-            </div>
-          </div>
-          <div class="form-row" style="margin-top:8px">
-            <label class="field-label" for="probe-channel-select">Wi-Fi Channel</label>
-            <select id="probe-channel-select" class="select-input">
-              <option value="165">Ch 165 · 5.825 GHz</option>
-              <option value="64">Ch 64 · 5.320 GHz (IPQ4019)</option>
-              <option value="36">Ch 36 · 5.180 GHz</option>
-              <option value="149">Ch 149 · 5.745 GHz</option>
-            </select>
-          </div>
-
-          <div class="form-row" style="margin-top:10px">
-            <label class="field-label">Frame Budget Preset (Section XI)</label>
-            <div class="seg-control" id="budget-tabs">
-              <button type="button" class="seg-btn active" data-p="250" data-s="10">Fast Stealth (p=250, s=10 · ~4s)</button>
-              <button type="button" class="seg-btn" data-p="1000" data-s="5">Paper Default (p=1000, s=5 · ~33s)</button>
-            </div>
-          </div>
-
-          <div class="probe-action-row">
-            <button type="button" id="start-probe-btn" class="primary-btn">
-              <span id="start-probe-text">Start Active STF Probe</span>
-            </button>
-            <button type="button" id="stop-probe-btn" class="danger-btn hidden">Abort</button>
-          </div>
         </div>
 
-        <div class="card">
-          <div class="card-header-row">
-            <h2 class="card-title">Live Sweep Telemetry</h2>
-            <span class="mono badge-pill" id="probe-progress-badge">Idle</span>
-          </div>
-          <div class="progress-track">
-            <div id="probe-progress-bar" class="progress-fill" style="width:0%"></div>
-          </div>
-          <div class="telemetry-grid">
-            <div class="telem-box">
-              <span class="telem-lbl">Invalid STF (n)</span>
-              <strong id="telem-n" class="mono">0</strong>
+        <!-- Collapsible Advanced Single-Target Probe & SDR Controls -->
+        <details id="advanced-probe-details" class="card">
+          <summary class="advanced-summary">
+            <span>Advanced Probe &amp; SDR Rig Controls</span>
+            <span class="badge-pill">AntSDR / Single-Target</span>
+          </summary>
+
+          <div style="margin-top:12px">
+            <div class="seg-control" id="probe-source-tabs">
+              <button type="button" class="seg-btn active" data-probe-mode="lan">Local LAN</button>
+              <button type="button" class="seg-btn" data-probe-mode="sim">Sim AntSDR</button>
+              <button type="button" class="seg-btn" data-probe-mode="remote">Remote SDR</button>
             </div>
-            <div class="telem-box">
-              <span class="telem-lbl">TX Frames</span>
-              <strong id="telem-tx" class="mono">0</strong>
+            <div id="lan-info-panel" style="margin-top:8px">
+              <div class="hint-text">Measures live RTT/reachability on your Wi-Fi subnet. True over-the-air malformed-STF injection requires an AntSDR E200 rig.</div>
             </div>
-            <div class="telem-box">
-              <span class="telem-lbl">Polite ACKs</span>
-              <strong id="telem-acks" class="mono">0</strong>
+            <div id="remote-rig-panel" class="hidden" style="margin-top:10px">
+              <label class="field-label" for="rig-url-input">OpenWiFi / Probe Controller URL (USB-C RNDIS or LAN)</label>
+              <div class="input-btn-row">
+                <input id="rig-url-input" type="url" class="text-input mono" value="http://192.168.137.2:8765" placeholder="http://192.168.x.x:8765" />
+                <button type="button" id="rig-ping-btn" class="mini-btn accent">Ping</button>
+              </div>
+              <div id="rig-status-msg" class="hint-text">Requires AntSDR E200 running SPLICE-project/openwifi-hw + monitor-mode ACK receptor.</div>
             </div>
-            <div class="telem-box">
-              <span class="telem-lbl">NRAR(n)</span>
-              <strong id="telem-nrar" class="mono">—</strong>
+
+            <div class="two-col" style="margin-top:12px">
+              <div class="form-row" id="probe-ip-row">
+                <label class="field-label" for="probe-ip-input">Target LAN IP</label>
+                <input id="probe-ip-input" type="text" class="text-input mono" value="192.168.1.1" />
+              </div>
+              <div class="form-row">
+                <label class="field-label" for="probe-mac-input">Target BSSID / MAC</label>
+                <input id="probe-mac-input" type="text" class="text-input mono" value="A4:83:E7:4C:19:02" />
+              </div>
+            </div>
+            <div class="form-row" style="margin-top:8px">
+              <label class="field-label" for="probe-channel-select">Wi-Fi Channel</label>
+              <select id="probe-channel-select" class="select-input">
+                <option value="165">Ch 165 · 5.825 GHz</option>
+                <option value="64">Ch 64 · 5.320 GHz (IPQ4019)</option>
+                <option value="36">Ch 36 · 5.180 GHz</option>
+                <option value="149">Ch 149 · 5.745 GHz</option>
+              </select>
+            </div>
+
+            <div class="form-row" style="margin-top:10px">
+              <label class="field-label">Frame Budget Preset (Section XI)</label>
+              <div class="seg-control" id="budget-tabs">
+                <button type="button" class="seg-btn active" data-p="250" data-s="10">Fast (p=250, s=10 · 4s)</button>
+                <button type="button" class="seg-btn" data-p="1000" data-s="5">Default (p=1000, s=5 · 33s)</button>
+              </div>
+            </div>
+
+            <div class="probe-action-row">
+              <button type="button" id="start-probe-btn" class="primary-btn">
+                <span id="start-probe-text">Start Active Probe</span>
+              </button>
+              <button type="button" id="stop-probe-btn" class="danger-btn hidden">Abort</button>
             </div>
           </div>
-          <div class="canvas-wrap" style="margin-top:10px">
-            <canvas id="probe-canvas" class="chart-canvas"></canvas>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+            <div class="card-header-row">
+              <h3 class="card-title" style="font-size:13.5px">Live Sweep Telemetry</h3>
+              <span class="mono badge-pill" id="probe-progress-badge">Idle</span>
+            </div>
+            <div class="progress-track">
+              <div id="probe-progress-bar" class="progress-fill" style="width:0%"></div>
+            </div>
+            <div class="telemetry-grid">
+              <div class="telem-box">
+                <span class="telem-lbl">Invalid STF (n)</span>
+                <strong id="telem-n" class="mono">0</strong>
+              </div>
+              <div class="telem-box">
+                <span class="telem-lbl">TX Frames</span>
+                <strong id="telem-tx" class="mono">0</strong>
+              </div>
+              <div class="telem-box">
+                <span class="telem-lbl">Polite ACKs</span>
+                <strong id="telem-acks" class="mono">0</strong>
+              </div>
+              <div class="telem-box">
+                <span class="telem-lbl">NRAR(n)</span>
+                <strong id="telem-nrar" class="mono">—</strong>
+              </div>
+            </div>
+            <div class="canvas-wrap" style="margin-top:10px">
+              <canvas id="probe-canvas" class="chart-canvas"></canvas>
+            </div>
+            <div id="probe-live-verdict" class="verdict-box compact hidden" style="margin-top:10px"></div>
           </div>
-          <div id="probe-live-verdict" class="verdict-box compact hidden" style="margin-top:10px"></div>
-        </div>
+        </details>
       </section>
 
       <!-- ==================== TAB 3: PHY PREAMBLE STUDIO ==================== -->
@@ -431,21 +451,21 @@
 
     <!-- Bottom Android Navigation Bar -->
     <nav class="bottom-nav" aria-label="Primary">
-      <button type="button" class="nav-btn active" data-tab="view-identify">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9">
-          <path d="M12 2a10 10 0 100 20 10 10 0 000-20z"/>
-          <path d="M7 10c1.5-2.5 3.5-3.5 5-3.5s3.5 1 5 3.5M9 13.5c1-1.4 2-2 3-2s2 .6 3 2"/>
-          <circle cx="12" cy="16.5" r="1.2" fill="currentColor"/>
-        </svg>
-        <span>Identify</span>
-      </button>
-      <button type="button" class="nav-btn" data-tab="view-probe">
+      <button type="button" class="nav-btn active" data-tab="view-probe">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9">
           <path d="M4.93 19.07A10 10 0 0119.07 4.93M7.76 16.24a6 6 0 018.48-8.48"/>
           <circle cx="12" cy="12" r="2" fill="currentColor"/>
           <path d="M12 14v7"/>
         </svg>
         <span>Probe</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="view-identify">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9">
+          <path d="M12 2a10 10 0 100 20 10 10 0 000-20z"/>
+          <path d="M7 10c1.5-2.5 3.5-3.5 5-3.5s3.5 1 5 3.5M9 13.5c1-1.4 2-2 3-2s2 .6 3 2"/>
+          <circle cx="12" cy="16.5" r="1.2" fill="currentColor"/>
+        </svg>
+        <span>NRAR Lab</span>
       </button>
       <button type="button" class="nav-btn" data-tab="view-phy">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9">

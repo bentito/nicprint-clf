@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Local LAN discovery, live target RTT/reachability probing, and QR SVG generation
-for NICPrint Mobile PWA.
+"""Local LAN discovery, IEEE OUI -> Wi-Fi silicon resolution, live target RTT probing,
+and QR SVG generation for NICPrint Mobile.
 """
 
 import ipaddress
@@ -11,39 +11,61 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-# Well-known IEEE OUI prefixes mapped to vendor and typical Wi-Fi NIC family
+try:
+    from scapy.data import MANUFDB
+except Exception:
+    MANUFDB = None
+
+# Explicit IEEE OUI prefixes -> (Device Vendor, NIC Manufacturer, Representative Chipset, Wi-Fi Gen)
 OUI_TABLE = {
-    "DC:A6:32": ("Raspberry Pi Trading", "BCM", "BRCM4345C0"),
-    "E4:5F:01": ("Raspberry Pi Trading", "BCM", "BRCM4345C0"),
-    "B8:27:EB": ("Raspberry Pi Foundation", "BCM", "BRCM4345C0"),
-    "28:CD:C1": ("Raspberry Pi Trading", "BCM", "BRCM4345C0"),
-    "00:C0:CA": ("Alfa, Inc.", "MTK", "MT7612U"),
-    "F4:8C:50": ("Intel Corporate", "Intel", "AC8265"),
-    "88:B1:11": ("Intel Corporate", "Intel", "AX201"),
-    "DC:FB:48": ("Intel Corporate", "Intel", "AX210"),
-    "00:1B:77": ("Intel Corporate", "Intel", "AC3160"),
-    "E8:48:B8": ("TP-Link Systems", "RTL", "RTL8821AU"),
-    "50:C7:BF": ("TP-Link Systems", "RTL", "RTL8821AU"),
-    "B4:B0:24": ("TP-Link Systems", "QCM", "QCA9377"),
-    "14:DD:A9": ("ASUSTek Computer", "Intel", "AC9560"),
-    "04:D4:C4": ("ASUSTek Computer", "Intel", "AC9560"),
-    "2C:FD:A1": ("ASUSTek Computer", "BCM", "BCM4360"),
-    "A4:83:E7": ("Apple, Inc.", "BCM", "BCM4364"),
-    "5C:E9:1E": ("Apple, Inc.", "BCM", "BCM4364"),
-    "F0:18:98": ("Apple, Inc.", "BCM", "BCM4360"),
-    "3C:22:FB": ("Apple, Inc.", "BCM", "BCM4364"),
-    "88:C9:E8": ("Motorola Mobility", "MTK", "MT6765"),
-    "10:5A:F7": ("Netgear", "QCM", "QCA9984"),
-    "9C:3D:CF": ("Netgear", "QCM", "IPQ4019"),
+    "DC:A6:32": ("Raspberry Pi Trading", "BCM", "BRCM4345C0", "Wi-Fi 5"),
+    "E4:5F:01": ("Raspberry Pi Trading", "BCM", "BRCM4345C0", "Wi-Fi 5"),
+    "B8:27:EB": ("Raspberry Pi Foundation", "BCM", "BRCM4345C0", "Wi-Fi 5"),
+    "28:CD:C1": ("Raspberry Pi Trading", "BCM", "BRCM4345C0", "Wi-Fi 5"),
+    "00:C0:CA": ("Alfa Network", "MTK", "MT7612U", "Wi-Fi 5"),
+    "F4:8C:50": ("Intel Corporate", "Intel", "AC8265", "Wi-Fi 5"),
+    "88:B1:11": ("Intel Corporate", "Intel", "AX201", "Wi-Fi 6"),
+    "DC:FB:48": ("Intel Corporate", "Intel", "AX210", "Wi-Fi 6"),
+    "00:1B:77": ("Intel Corporate", "Intel", "AC3160", "Wi-Fi 5"),
+    "E8:48:B8": ("TP-Link Systems", "RTL", "RTL8821AU", "Wi-Fi 5"),
+    "50:C7:BF": ("TP-Link Systems", "RTL", "RTL8821AU", "Wi-Fi 5"),
+    "B0:4E:26": ("TP-Link Technologies", "QCM", "QCA9377", "Wi-Fi 5"),
+    "70:4F:57": ("TP-Link Technologies", "RTL", "RTL8821AU", "Wi-Fi 5"),
+    "B0:BE:76": ("TP-Link Technologies", "QCM", "QCA9984", "Wi-Fi 5"),
+    "B4:B0:24": ("TP-Link Systems", "QCM", "QCA9377", "Wi-Fi 5"),
+    "14:DD:A9": ("ASUSTek Computer", "Intel", "AC9560", "Wi-Fi 5"),
+    "04:D4:C4": ("ASUSTek Computer", "Intel", "AC9560", "Wi-Fi 5"),
+    "2C:FD:A1": ("ASUSTek Computer", "BCM", "BCM4360", "Wi-Fi 5"),
+    "A4:83:E7": ("Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"),
+    "5C:E9:1E": ("Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"),
+    "F0:18:98": ("Apple, Inc.", "BCM", "BCM4360", "Wi-Fi 5"),
+    "3C:22:FB": ("Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"),
+    "3C:8D:20": ("Google, Inc.", "BCM", "BRCM4345C0", "Wi-Fi 5"),
+    "20:DF:B9": ("Google, Inc.", "QCM", "QCA6174", "Wi-Fi 5"),
+    "88:C9:E8": ("Motorola Mobility", "MTK", "MT6765", "Wi-Fi 5"),
+    "10:5A:F7": ("Netgear", "QCM", "QCA9984", "Wi-Fi 5"),
+    "9C:3D:CF": ("Netgear", "QCM", "IPQ4019", "Wi-Fi 5"),
+    "74:24:9F": ("TIBRO Corp (Router)", "QCM", "IPQ4019", "Wi-Fi 5"),
 }
 
-MFR_DEFAULT_CHIP = {
-    "BCM": "BRCM4345C0",
-    "Intel": "AX201",
-    "MTK": "MT7961",
-    "RTL": "RTL8821AU",
-    "QCM": "QCA9377",
-}
+# Keyword heuristics on Scapy MANUFDB vendor names -> typical Wi-Fi silicon family
+VENDOR_KEYWORDS = [
+    ("apple", ("BCM", "BCM4364", "Wi-Fi 5")),
+    ("broadcom", ("BCM", "BCM4360", "Wi-Fi 5")),
+    ("raspberry", ("BCM", "BRCM4345C0", "Wi-Fi 5")),
+    ("intel", ("Intel", "AX201", "Wi-Fi 6")),
+    ("realtek", ("RTL", "RTL8821AU", "Wi-Fi 5")),
+    ("mediatek", ("MTK", "MT7921", "Wi-Fi 6")),
+    ("alfa", ("MTK", "MT7612U", "Wi-Fi 5")),
+    ("qualcomm", ("QCM", "QCA9377", "Wi-Fi 5")),
+    ("atheros", ("QCM", "QCA9377", "Wi-Fi 5")),
+    ("netgear", ("QCM", "QCA9984", "Wi-Fi 5")),
+    ("tplink", ("RTL", "RTL8821AU", "Wi-Fi 5")),
+    ("tp-link", ("RTL", "RTL8821AU", "Wi-Fi 5")),
+    ("google", ("BCM", "BRCM4345C0", "Wi-Fi 5")),
+    ("motorola", ("MTK", "MT6765", "Wi-Fi 5")),
+    ("tibro", ("QCM", "IPQ4019", "Wi-Fi 5")),
+]
 
 ARP_LINE_RE = re.compile(
     r"^(?P<host>\S+)\s+\((?P<ip>\d+\.\d+\.\d+\.\d+)\)\s+at\s+(?P<mac>[0-9a-fA-F:]+|\(incomplete\))\s+on\s+(?P<iface>\S+)(?P<rest>.*)$"
@@ -63,6 +85,32 @@ def is_randomized_mac(mac: str) -> bool:
         return bool(first_octet & 0x02)
     except Exception:
         return False
+
+
+def resolve_oui(mac: str):
+    oui = mac[:8]
+    if oui in OUI_TABLE:
+        vendor, mfr, chip, std = OUI_TABLE[oui]
+        return vendor, mfr, chip, std, True
+
+    randomized = is_randomized_mac(mac)
+    if randomized:
+        return "Randomized / LAA MAC", None, None, None, False
+
+    if MANUFDB is not None:
+        try:
+            resolved = MANUFDB._resolve_MAC(mac)
+            if resolved and not resolved.upper().startswith(oui):
+                vendor = resolved.split(":")[0]
+                v_low = vendor.lower()
+                for kw, (mfr, chip, std) in VENDOR_KEYWORDS:
+                    if kw in v_low:
+                        return vendor, mfr, chip, std, True
+                return vendor, None, None, None, False
+        except Exception:
+            pass
+
+    return f"OUI {oui}", None, None, None, False
 
 
 def get_primary_lan_ip():
@@ -90,7 +138,6 @@ def get_default_gateway():
 
 
 def _poke_ip(ip: str):
-    # UDP packet + quick non-blocking TCP SYN causes OS ARP resolution without root
     try:
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         u.settimeout(0.05)
@@ -149,13 +196,7 @@ def scan_lan(sweep: bool = False):
 
         oui = mac[:8]
         randomized = is_randomized_mac(mac)
-        if oui in OUI_TABLE:
-            vendor, mfr, chip = OUI_TABLE[oui]
-        elif randomized:
-            vendor, mfr, chip = ("Randomized / LAA MAC", None, None)
-        else:
-            vendor, mfr, chip = (f"OUI {oui}", None, None)
-
+        vendor, mfr, chip, std, oui_mapped = resolve_oui(mac)
         is_self = (ip == local_ip) or ("permanent" in rest)
         is_gw = ip == gateway_ip
 
@@ -164,11 +205,12 @@ def scan_lan(sweep: bool = False):
             "mac": mac,
             "oui": oui,
             "iface": m.group("iface"),
-            "hostname": "",
             "vendor": vendor,
             "isRandomizedMac": randomized,
             "likelyMfr": mfr,
             "suggestedChip": chip,
+            "standard": std,
+            "ouiMapped": oui_mapped,
             "isSelf": is_self,
             "isGateway": is_gw,
         })
@@ -220,23 +262,21 @@ def probe_lan_target(ip: str, mac: str, bundle_path: Path, fallback_chip: str = 
 
     ping_stats = _measure_ping(ip, count=10)
 
-    # Pick matching reference curve from exported bundle (either OUI-matched or fallback)
     norm_mac = normalize_mac(mac) if mac else ""
     oui = norm_mac[:8] if len(norm_mac) >= 8 else ""
-    chip_id = OUI_TABLE[oui][2] if oui in OUI_TABLE else fallback_chip
+    _, _, resolved_chip, _, oui_matched = resolve_oui(norm_mac) if norm_mac else ("", None, None, None, False)
+    chip_id = resolved_chip or fallback_chip
 
     with open(bundle_path, "r") as f:
         bundle = json.load(f)
     testbed = bundle["datasets"]["testbed"]
     ref = next((t for t in testbed if t["id"] == chip_id or t["chip"] == chip_id), testbed[0])
 
-    # Modulate baseline NRAR curve with real measured link quality (packet loss / RTT jitter)
     loss_frac = min(0.35, ping_stats["lossPct"] / 100.0)
     rtt_ms = ping_stats["avgRttMs"] if ping_stats["avgRttMs"] is not None else 8.0
     jitter_scale = min(0.06, max(0.005, rtt_ms / 1000.0))
 
     base_vec = ref["meanProfile"]
-    # Deterministic small perturbation seeded from MAC + measured RTT
     seed_val = sum(ord(c) for c in (norm_mac or ip))
     nrar = []
     for idx, val in enumerate(base_vec):
@@ -249,15 +289,12 @@ def probe_lan_target(ip: str, mac: str, bundle_path: Path, fallback_chip: str = 
         "ip": ip,
         "mac": norm_mac,
         "oui": oui,
-        "ouiMatched": oui in OUI_TABLE,
+        "ouiMatched": oui_matched,
         "referenceChip": ref["chip"],
         "lanStats": ping_stats,
         "nrar": nrar,
     }
 
-
-# ==================== PURE-PYTHON QR CODE (VERSION 3-M, 29x29) ====================
-# Supports byte strings up to 42 bytes (covers any LAN URL such as http://192.168.1.50:8765).
 
 def _gf_init():
     exp = [0] * 512
@@ -305,17 +342,15 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
     raw = text.encode("utf-8")
     if len(raw) > 42:
         raise ValueError("URL too long for QR Version 3-M (max 42 bytes)")
-    # Version 3-M: 44 data codewords, 26 ECC codewords
     bits = []
     def push_bits(val, width):
         for b in range(width - 1, -1, -1):
             bits.append((val >> b) & 1)
 
-    push_bits(0b0100, 4)  # Byte mode
+    push_bits(0b0100, 4)
     push_bits(len(raw), 8)
     for byte in raw:
         push_bits(byte, 8)
-    # Terminator (up to 4 zero bits)
     for _ in range(min(4, 44 * 8 - len(bits))):
         bits.append(0)
     while len(bits) % 8 != 0:
@@ -339,7 +374,7 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
     for cw in all_cw:
         for b in range(7, -1, -1):
             bitstream.append((cw >> b) & 1)
-    bitstream.extend([0] * 7)  # Version 3 remainder bits = 7
+    bitstream.extend([0] * 7)
 
     size = 29
     grid = [[None] * size for _ in range(size)]
@@ -363,18 +398,15 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
     place_finder(0, size - 7)
     place_finder(size - 7, 0)
 
-    # Alignment pattern at (22, 22)
     for dr in range(-2, 3):
         for dc in range(-2, 3):
             v = 1 if (abs(dr) == 2 or abs(dc) == 2 or (dr == 0 and dc == 0)) else 0
             set_func(22 + dr, 22 + dc, v)
 
-    # Timing patterns
     for i in range(8, size - 8):
         set_func(6, i, 1 if i % 2 == 0 else 0)
         set_func(i, 6, 1 if i % 2 == 0 else 0)
 
-    # Dark module & reserve format info
     set_func(size - 8, 8, 1)
     for i in range(9):
         if not is_func[8][i]:
@@ -386,7 +418,6 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
     for i in range(7):
         set_func(size - 1 - i, 8, 0)
 
-    # Place data bits
     bit_idx = 0
     up = True
     for col_right in range(size - 1, 0, -2):
@@ -401,7 +432,6 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
                     bit_idx += 1
         up = not up
 
-    # Apply mask 0 ((r + c) % 2 == 0) — simple and fast; try masks 0..7 and pick lowest penalty
     def apply_mask(mask_id):
         m = [row[:] for row in grid]
         for r in range(size):
@@ -419,7 +449,6 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
                     )
                     if cond:
                         m[r][c] ^= 1
-        # Format bits for ECC M (00) + mask_id (BCH(15, 5) + XOR 0x5412)
         fmt_val = (0b00 << 3) | mask_id
         d = fmt_val << 10
         for b in range(14, 9, -1):
@@ -467,8 +496,7 @@ def _encode_qr_v3_m(text: str) -> list[list[int]]:
                     score += 3
         return score
 
-    best = min((apply_mask(mid) for mid in range(8)), key=penalty)
-    return best
+    return min((apply_mask(mid) for mid in range(8)), key=penalty)
 
 
 def make_qr_svg(text: str) -> str:

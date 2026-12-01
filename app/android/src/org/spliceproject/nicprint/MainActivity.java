@@ -3,11 +3,15 @@ package org.spliceproject.nicprint;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.util.Base64;
 import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -16,6 +20,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -27,11 +32,14 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.Socket;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
@@ -48,25 +56,35 @@ public class MainActivity extends Activity {
     private static final String APP_ORIGIN = "https://nicprint.local";
     private static final int FILE_CHOOSER_REQ = 1001;
 
+    private FrameLayout rootContainer;
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private final ExecutorService bgPool = Executors.newCachedThreadPool();
 
     private static final Map<String, String[]> OUI_MAP = new HashMap<>();
     static {
-        OUI_MAP.put("DC:A6:32", new String[]{"Raspberry Pi Trading", "BCM", "BRCM4345C0"});
-        OUI_MAP.put("E4:5F:01", new String[]{"Raspberry Pi Trading", "BCM", "BRCM4345C0"});
-        OUI_MAP.put("B8:27:EB", new String[]{"Raspberry Pi Foundation", "BCM", "BRCM4345C0"});
-        OUI_MAP.put("00:C0:CA", new String[]{"Alfa, Inc.", "MTK", "MT7612U"});
-        OUI_MAP.put("F4:8C:50", new String[]{"Intel Corporate", "Intel", "AC8265"});
-        OUI_MAP.put("88:B1:11", new String[]{"Intel Corporate", "Intel", "AX201"});
-        OUI_MAP.put("DC:FB:48", new String[]{"Intel Corporate", "Intel", "AX210"});
-        OUI_MAP.put("A4:83:E7", new String[]{"Apple, Inc.", "BCM", "BCM4364"});
-        OUI_MAP.put("5C:E9:1E", new String[]{"Apple, Inc.", "BCM", "BCM4364"});
-        OUI_MAP.put("F0:18:98", new String[]{"Apple, Inc.", "BCM", "BCM4360"});
-        OUI_MAP.put("88:C9:E8", new String[]{"Motorola Mobility", "MTK", "MT6765"});
-        OUI_MAP.put("E8:48:B8", new String[]{"TP-Link Systems", "RTL", "RTL8821AU"});
-        OUI_MAP.put("14:DD:A9", new String[]{"ASUSTek Computer", "Intel", "AC9560"});
+        OUI_MAP.put("DC:A6:32", new String[]{"Raspberry Pi Trading", "BCM", "BRCM4345C0", "Wi-Fi 5"});
+        OUI_MAP.put("E4:5F:01", new String[]{"Raspberry Pi Trading", "BCM", "BRCM4345C0", "Wi-Fi 5"});
+        OUI_MAP.put("B8:27:EB", new String[]{"Raspberry Pi Foundation", "BCM", "BRCM4345C0", "Wi-Fi 5"});
+        OUI_MAP.put("00:C0:CA", new String[]{"Alfa Network", "MTK", "MT7612U", "Wi-Fi 5"});
+        OUI_MAP.put("F4:8C:50", new String[]{"Intel Corporate", "Intel", "AC8265", "Wi-Fi 5"});
+        OUI_MAP.put("88:B1:11", new String[]{"Intel Corporate", "Intel", "AX201", "Wi-Fi 6"});
+        OUI_MAP.put("DC:FB:48", new String[]{"Intel Corporate", "Intel", "AX210", "Wi-Fi 6"});
+        OUI_MAP.put("A4:83:E7", new String[]{"Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"});
+        OUI_MAP.put("5C:E9:1E", new String[]{"Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"});
+        OUI_MAP.put("F0:18:98", new String[]{"Apple, Inc.", "BCM", "BCM4360", "Wi-Fi 5"});
+        OUI_MAP.put("3C:22:FB", new String[]{"Apple, Inc.", "BCM", "BCM4364", "Wi-Fi 5"});
+        OUI_MAP.put("88:C9:E8", new String[]{"Motorola Mobility", "MTK", "MT6765", "Wi-Fi 5"});
+        OUI_MAP.put("E8:48:B8", new String[]{"TP-Link Systems", "RTL", "RTL8821AU", "Wi-Fi 5"});
+        OUI_MAP.put("70:4F:57", new String[]{"TP-Link Technologies", "RTL", "RTL8821AU", "Wi-Fi 5"});
+        OUI_MAP.put("B0:4E:26", new String[]{"TP-Link Technologies", "QCM", "QCA9377", "Wi-Fi 5"});
+        OUI_MAP.put("B0:BE:76", new String[]{"TP-Link Technologies", "QCM", "QCA9984", "Wi-Fi 5"});
+        OUI_MAP.put("14:DD:A9", new String[]{"ASUSTek Computer", "Intel", "AC9560", "Wi-Fi 5"});
+        OUI_MAP.put("3C:8D:20", new String[]{"Google, Inc.", "BCM", "BRCM4345C0", "Wi-Fi 5"});
+        OUI_MAP.put("20:DF:B9", new String[]{"Google, Inc.", "QCM", "QCA6174", "Wi-Fi 5"});
+        OUI_MAP.put("74:24:9F", new String[]{"TIBRO Corp (Router)", "QCM", "IPQ4019", "Wi-Fi 5"});
+        OUI_MAP.put("10:5A:F7", new String[]{"Netgear", "QCM", "QCA9984", "Wi-Fi 5"});
+        OUI_MAP.put("9C:3D:CF", new String[]{"Netgear", "QCM", "IPQ4019", "Wi-Fi 5"});
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -74,9 +92,43 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        rootContainer = new FrameLayout(this);
+        rootContainer.setBackgroundColor(0xFF090D16);
+
+        // Apply system bar & notch/cutout insets cleanly so Android 15 edge-to-edge never overlaps the header or nav
+        rootContainer.setOnApplyWindowInsetsListener((v, windowInsets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets insets = windowInsets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                );
+                v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return WindowInsets.CONSUMED;
+            } else {
+                v.setPadding(
+                        windowInsets.getSystemWindowInsetLeft(),
+                        windowInsets.getSystemWindowInsetTop(),
+                        windowInsets.getSystemWindowInsetRight(),
+                        windowInsets.getSystemWindowInsetBottom()
+                );
+                return windowInsets.consumeSystemWindowInsets();
+            }
+        });
+
         webView = new WebView(this);
         webView.setBackgroundColor(0xFF090D16);
-        setContentView(webView);
+        rootContainer.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        setContentView(rootContainer);
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                ctrl.setSystemBarsAppearance(0, WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            }
+        }
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -201,7 +253,7 @@ public class MainActivity extends Activity {
         Map<String, String> map = new HashMap<>();
         try (BufferedReader br = new BufferedReader(new FileReader("/proc/net/arp"))) {
             String line;
-            br.readLine(); // header
+            br.readLine();
             while ((line = br.readLine()) != null) {
                 String[] parts = line.trim().split("\\s+");
                 if (parts.length >= 4) {
@@ -212,9 +264,34 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-        } catch (Exception ignored) {
-            // Android 10+ restricts /proc/net/arp via SELinux; fall back cleanly without MACs.
-        }
+        } catch (Exception ignored) {}
+        return map;
+    }
+
+    private Map<String, JSONObject> fetchPeerLanScan(String hostIp) {
+        Map<String, JSONObject> map = new HashMap<>();
+        try {
+            URL url = new URL("http://" + hostIp + ":8765/api/lan-scan?sweep=0");
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(1500);
+            conn.setReadTimeout(4000);
+            if (conn.getResponseCode() == 200) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                    String ln;
+                    while ((ln = br.readLine()) != null) sb.append(ln);
+                }
+                JSONObject obj = new JSONObject(sb.toString());
+                JSONArray devs = obj.optJSONArray("devices");
+                if (devs != null) {
+                    for (int i = 0; i < devs.length(); i++) {
+                        JSONObject d = devs.getJSONObject(i);
+                        map.put(d.getString("ip"), d);
+                    }
+                }
+            }
+            conn.disconnect();
+        } catch (Exception ignored) {}
         return map;
     }
 
@@ -256,6 +333,7 @@ public class MainActivity extends Activity {
                                 boolean reachable = isSelf;
                                 double rttMs = isSelf ? 0.2 : -1;
                                 JSONArray openPorts = new JSONArray();
+                                boolean has8765 = false;
                                 long t0 = System.nanoTime();
                                 if (!isSelf) {
                                     try {
@@ -273,6 +351,7 @@ public class MainActivity extends Activity {
                                             if (rttMs < 0 || ptRtt < rttMs) rttMs = ptRtt;
                                             reachable = true;
                                             openPorts.put(port);
+                                            if (port == 8765) has8765 = true;
                                         } catch (Exception ignored) {}
                                     }
                                 }
@@ -284,6 +363,7 @@ public class MainActivity extends Activity {
                                     dev.put("isGateway", targetIp.endsWith(".1"));
                                     dev.put("rttMs", rttMs >= 0 ? Math.round(rttMs * 10.0) / 10.0 : JSONObject.NULL);
                                     dev.put("openPorts", openPorts);
+                                    dev.put("_has8765", has8765);
                                 } catch (Exception ignored) {}
                                 return dev;
                             }
@@ -291,34 +371,87 @@ public class MainActivity extends Activity {
                     }
 
                     List<JSONObject> found = new ArrayList<>();
+                    String peerApiIp = null;
                     for (Future<JSONObject> f : futures) {
                         try {
                             JSONObject d = f.get();
-                            if (d != null) found.add(d);
+                            if (d != null) {
+                                if (d.optBoolean("_has8765") && peerApiIp == null) {
+                                    peerApiIp = d.getString("ip");
+                                }
+                                d.remove("_has8765");
+                                found.add(d);
+                            }
                         } catch (Exception ignored) {}
                     }
                     scanPool.shutdownNow();
 
                     Map<String, String> arpMap = readProcArp();
+                    Map<String, JSONObject> peerEnrich = peerApiIp != null ? fetchPeerLanScan(peerApiIp) : Collections.emptyMap();
+
+                    // Also include any ARP hosts discovered by peer server even if silent to TCP/ICMP
+                    Map<String, JSONObject> byIp = new HashMap<>();
+                    for (JSONObject dev : found) {
+                        byIp.put(dev.getString("ip"), dev);
+                    }
+                    for (Map.Entry<String, JSONObject> entry : peerEnrich.entrySet()) {
+                        if (!byIp.containsKey(entry.getKey())) {
+                            JSONObject pd = entry.getValue();
+                            JSONObject extra = new JSONObject();
+                            extra.put("ip", entry.getKey());
+                            extra.put("isSelf", entry.getKey().equals(localIp));
+                            extra.put("isGateway", pd.optBoolean("isGateway"));
+                            extra.put("rttMs", JSONObject.NULL);
+                            extra.put("openPorts", new JSONArray());
+                            found.add(extra);
+                        }
+                    }
+
+                    found.sort((a, b) -> {
+                        boolean ag = a.optBoolean("isGateway"), bg = b.optBoolean("isGateway");
+                        if (ag != bg) return ag ? -1 : 1;
+                        boolean as = a.optBoolean("isSelf"), bs = b.optBoolean("isSelf");
+                        if (as != bs) return as ? -1 : 1;
+                        try {
+                            int ai = Integer.parseInt(a.getString("ip").split("\\.")[3]);
+                            int bi = Integer.parseInt(b.getString("ip").split("\\.")[3]);
+                            return Integer.compare(ai, bi);
+                        } catch (Exception e) {
+                            return 0;
+                        }
+                    });
+
                     JSONArray devArr = new JSONArray();
                     for (JSONObject dev : found) {
                         String ip = dev.getString("ip");
-                        String mac = arpMap.getOrDefault(ip, "");
+                        JSONObject peerDev = peerEnrich.get(ip);
+                        String mac = arpMap.getOrDefault(ip, peerDev != null ? peerDev.optString("mac", "") : "");
                         dev.put("mac", mac);
                         boolean rand = !mac.isEmpty() && isRandomizedMac(mac);
                         dev.put("isRandomizedMac", rand);
                         String oui = mac.length() >= 8 ? mac.substring(0, 8) : "";
-                        if (!oui.isEmpty() && OUI_MAP.containsKey(oui)) {
+                        if (peerDev != null && peerDev.has("vendor")) {
+                            dev.put("vendor", peerDev.optString("vendor"));
+                            if (!peerDev.isNull("likelyMfr")) dev.put("likelyMfr", peerDev.optString("likelyMfr"));
+                            if (!peerDev.isNull("suggestedChip")) dev.put("suggestedChip", peerDev.optString("suggestedChip"));
+                            if (!peerDev.isNull("standard")) dev.put("standard", peerDev.optString("standard"));
+                            dev.put("ouiMapped", peerDev.optBoolean("ouiMapped", false));
+                        } else if (!oui.isEmpty() && OUI_MAP.containsKey(oui)) {
                             String[] info = OUI_MAP.get(oui);
                             dev.put("vendor", info[0]);
                             dev.put("likelyMfr", info[1]);
                             dev.put("suggestedChip", info[2]);
+                            dev.put("standard", info[3]);
+                            dev.put("ouiMapped", true);
                         } else if (rand) {
                             dev.put("vendor", "Randomized / LAA MAC");
+                            dev.put("ouiMapped", false);
                         } else if (!mac.isEmpty()) {
                             dev.put("vendor", "OUI " + oui);
+                            dev.put("ouiMapped", false);
                         } else {
                             dev.put("vendor", dev.optBoolean("isGateway") ? "LAN Gateway" : "Wi-Fi Host");
+                            dev.put("ouiMapped", false);
                         }
                         devArr.put(dev);
                     }
@@ -326,6 +459,7 @@ public class MainActivity extends Activity {
                     out.put("ok", true);
                     out.put("localIp", localIp);
                     out.put("subnet", prefix + "0/24");
+                    out.put("arpBridgeUsed", !peerEnrich.isEmpty());
                     out.put("devices", devArr);
                 } catch (Exception e) {
                     try {
