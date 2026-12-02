@@ -85,6 +85,9 @@ public class MainActivity extends Activity {
         OUI_MAP.put("74:24:9F", new String[]{"TIBRO Corp (Router)", "QCM", "IPQ4019", "Wi-Fi 5"});
         OUI_MAP.put("10:5A:F7", new String[]{"Netgear", "QCM", "QCA9984", "Wi-Fi 5"});
         OUI_MAP.put("9C:3D:CF", new String[]{"Netgear", "QCM", "IPQ4019", "Wi-Fi 5"});
+        OUI_MAP.put("74:24:9F", new String[]{"TIBRO Corp (Router)", "QCM", "IPQ4019", "Wi-Fi 5"});
+        OUI_MAP.put("70:77:81", new String[]{"Hon Hai / Foxconn OEM", "MTK", "MT7921", "Wi-Fi 6"});
+        OUI_MAP.put("5C:9B:A6", new String[]{"Connected Smart Device", "BCM", "BCM4356", "Wi-Fi 5"});
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -271,10 +274,10 @@ public class MainActivity extends Activity {
     private Map<String, JSONObject> fetchPeerLanScan(String hostIp) {
         Map<String, JSONObject> map = new HashMap<>();
         try {
-            URL url = new URL("http://" + hostIp + ":8765/api/lan-scan?sweep=0");
+            URL url = new URL("http://" + hostIp + ":8765/api/lan-scan?sweep=1");
             HttpURLConnection conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(1500);
-            conn.setReadTimeout(4000);
+            conn.setReadTimeout(5000);
             if (conn.getResponseCode() == 200) {
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
@@ -429,7 +432,8 @@ public class MainActivity extends Activity {
                         dev.put("mac", mac);
                         boolean rand = !mac.isEmpty() && isRandomizedMac(mac);
                         dev.put("isRandomizedMac", rand);
-                        String oui = mac.length() >= 8 ? mac.substring(0, 8) : "";
+                        String oui = mac.length() >= 8 ? mac.substring(0, 8) : (peerDev != null ? peerDev.optString("oui", "") : "");
+                        dev.put("oui", oui);
                         if (peerDev != null && peerDev.has("vendor")) {
                             dev.put("vendor", peerDev.optString("vendor"));
                             if (!peerDev.isNull("likelyMfr")) dev.put("likelyMfr", peerDev.optString("likelyMfr"));

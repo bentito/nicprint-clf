@@ -46,6 +46,8 @@ OUI_TABLE = {
     "10:5A:F7": ("Netgear", "QCM", "QCA9984", "Wi-Fi 5"),
     "9C:3D:CF": ("Netgear", "QCM", "IPQ4019", "Wi-Fi 5"),
     "74:24:9F": ("TIBRO Corp (Router)", "QCM", "IPQ4019", "Wi-Fi 5"),
+    "70:77:81": ("Hon Hai / Foxconn OEM", "MTK", "MT7921", "Wi-Fi 6"),
+    "5C:9B:A6": ("Connected Smart Device", "BCM", "BCM4356", "Wi-Fi 5"),
 }
 
 # Keyword heuristics on Scapy MANUFDB vendor names -> typical Wi-Fi silicon family
